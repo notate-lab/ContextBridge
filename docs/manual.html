@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ContextBridge マニュアル</title>
+<title>ContextBridge Manual</title>
 <style>
   :root { --bg:#fff; --fg:#1f2328; --mute:#59636e; --line:#d1d9e0; --code:#f6f8fa; --accent:#0969da; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0d1117; --fg:#e6edf3; --mute:#9198a1; --line:#3d444d; --code:#161b22; --accent:#4493f8; } }
@@ -21,153 +21,154 @@
 </head>
 <body>
 <h1>ContextBridge</h1>
-<p>Claude Code・Claude Cowork・GitHub Copilot の会話ログを 1 つの SQLite DB に集めます。どのツールからでも MCP 経由で参照できます。</p>
+<p>Collects conversation logs from Claude Code, Claude Cowork, and GitHub Copilot in a single SQLite database. The logs can be accessed from any of these tools through MCP.</p>
 <ul>
-  <li>SQLite + FTS5（trigram）</li>
-  <li>MCP (stdio)。標準ライブラリのみで動作</li>
-  <li>意味検索（e5）だけは onnxruntime・tokenizers・numpy が必要（任意）</li>
-  <li>別 PC の DB との一部連携（shared/ 経由）</li>
+  <li>SQLite + FTS5 (trigram)</li>
+  <li>MCP (stdio); runs using only the Python standard library</li>
+  <li>Semantic search (e5) requires onnxruntime, tokenizers, and numpy (optional)</li>
+  <li>Partial integration with databases on other PCs (via <code>shared/</code>)</li>
 </ul>
 
-<h2>1. 概要と構成</h2>
-<p><strong>データフロー</strong>：収集（ローカルログ）→ DB（SQLite 全文検索 + ベクトル）→ 参照（MCP サーバー）→ 利用（3 ツール）</p>
+<h2>1. Overview and Architecture</h2>
+<p><strong>Data flow</strong>: Collection (local logs) → Database (SQLite full-text search + vectors) → Access (MCP server) → Use (three tools)</p>
 <table>
-  <tr><th>場所</th><th>内容</th></tr>
-  <tr><td><code>config.json</code></td><td>名称・DB のパス・収集元・共有ルール・embedding・自動投入・要約</td></tr>
-  <tr><td><code>bridgectl.py</code></td><td>CLI と MCP サーバーの入口</td></tr>
-  <tr><td><code>scripts/</code></td><td>自動実行タスクの登録と解除（PowerShell）</td></tr>
-  <tr><td><code>integrations/</code></td><td>各ツール用の <code>/ctx</code>（Claude Code・Copilot・Cowork スキル）</td></tr>
-  <tr><td><code>app/</code></td><td>取り込み・検索・同期・要約・MCP サーバー</td></tr>
-  <tr><td><code>app/parsers/</code></td><td>ツールごとのログ読み取り</td></tr>
-  <tr><td><code>shared/</code></td><td>別 PC との受け渡し（エクスポートしたファイル）</td></tr>
-  <tr><td><code>tests/</code></td><td>合成ログによる動作確認</td></tr>
-  <tr><td><code>%LOCALAPPDATA%\ContextBridge\logs.db</code></td><td>DB の本体。OneDrive の同期で壊れないよう、ローカルに置く</td></tr>
+  <tr><th>Location</th><th>Description</th></tr>
+  <tr><td><code>config.json</code></td><td>System name, database path, sources, sharing rules, embeddings, automatic context injection, and summarization settings</td></tr>
+  <tr><td><code>bridgectl.py</code></td><td>Entry point for the CLI and MCP server</td></tr>
+  <tr><td><code>scripts/</code></td><td>Scripts to register and remove scheduled tasks (PowerShell)</td></tr>
+  <tr><td><code>integrations/</code></td><td>Tool-specific <code>/ctx</code> integrations (Claude Code, Copilot, and Cowork skills)</td></tr>
+  <tr><td><code>app/</code></td><td>Ingestion, search, synchronization, summarization, and MCP server</td></tr>
+  <tr><td><code>app/parsers/</code></td><td>Log readers for each tool</td></tr>
+  <tr><td><code>shared/</code></td><td>Exchange of exported files with other PCs</td></tr>
+  <tr><td><code>tests/</code></td><td>Operational tests using synthetic logs</td></tr>
+  <tr><td><code>%LOCALAPPDATA%\ContextBridge\logs.db</code></td><td>Main database. Keep it on the local machine to avoid corruption caused by OneDrive synchronization</td></tr>
 </table>
 
-<h3>収集元</h3>
+<h3>Data Sources</h3>
 <table>
-  <tr><th>ツール</th><th>読み込むファイル</th><th>形式</th></tr>
-  <tr><td>Claude Code</td><td><code>%USERPROFILE%\.claude\projects\**\*.jsonl</code></td><td>1 セッション 1 ファイルの JSONL。同じ uuid の行は最後を採用。サブエージェントは除外</td></tr>
-  <tr><td>Claude Cowork</td><td><code>…\local-agent-mode-sessions\…\local_*.json</code> と、同名フォルダ内の <code>.claude\projects\*\&lt;cliSessionId&gt;.jsonl</code></td><td>管理レコード（JSON）+ Claude Code 形式の会話。無ければ <code>audit.jsonl</code></td></tr>
-  <tr><td>GitHub Copilot</td><td><code>%APPDATA%\Code\User\workspaceStorage\*\chatSessions\*.json(l)</code> ほか</td><td>旧: 単一 JSON。新: 変更ログ JSONL（kind 0/1/2 を再生）</td></tr>
+  <tr><th>Tool</th><th>Files Read</th><th>Format</th></tr>
+  <tr><td>Claude Code</td><td><code>%USERPROFILE%\.claude\projects\**\*.jsonl</code></td><td>One JSONL file per session. If multiple rows have the same UUID, the last row is used. Subagents are excluded.</td></tr>
+  <tr><td>Claude Cowork</td><td><code>…\local-agent-mode-sessions\…\local_*.json</code> and <code>.claude\projects\*\&lt;cliSessionId&gt;.jsonl</code> in the folder with the same name</td><td>Management record (JSON) plus a conversation in Claude Code format. If unavailable, <code>audit.jsonl</code> is used.</td></tr>
+  <tr><td>GitHub Copilot</td><td><code>%APPDATA%\Code\User\workspaceStorage\*\chatSessions\*.json(l)</code> and other locations</td><td>Legacy: single JSON file. Current: change-log JSONL (replays kinds 0/1/2).</td></tr>
 </table>
-<div class="note">いずれも公式に公開された仕様ではありません。バージョンで形式が変わることがあります。読めない行は飛ばし、未知のフィールドは無視します。取り込みに失敗したファイルは <code>auto.log</code> に出ます。</div>
+<div class="note">These file formats are not officially published specifications and may change between versions. Unreadable rows are skipped, and unknown fields are ignored. Files that fail to import are recorded in <code>auto.log</code>.</div>
 
-<h2>2. セットアップ</h2>
-<h3>前提</h3>
+<h2>2. Setup</h2>
+<h3>Prerequisites</h3>
 <ul>
-  <li>Windows の Python 3.9 以上（SQLite 3.34 以上。FTS5 の trigram に必要。Python 3.10 以降なら通常は満たします）</li>
-  <li>意味検索を使うときだけ <code>pip install -r requirements-embedding.txt</code></li>
+  <li>Python 3.9 or later on Windows (SQLite 3.34 or later is required for the FTS5 trigram tokenizer. Python 3.10 and later usually meet this requirement.)</li>
+  <li>Only when using semantic search: <code>pip install -r requirements-embedding.txt</code></li>
 </ul>
 
-<h3>手順</h3>
+<h3>Installation Steps</h3>
 <pre><code>cd "C:\path\to\ContextBridge"
-python bridgectl.py info                 # DB のパスと FTS5 の状態を確認
-python bridgectl.py ingest               # 初回の取り込み
-python bridgectl.py embed                # ベクトル作成（e5 を使うとき）
-python bridgectl.py stats                # 件数が出れば OK
-python bridgectl.py mcp-config           # MCP 登録用のコマンドと JSON を表示
-python bridgectl.py install-integrations # /ctx とフックを設置
+python bridgectl.py info                 # Check the database path and FTS5 status
+python bridgectl.py ingest               # Perform the initial import
+python bridgectl.py embed                # Generate vectors (when using e5)
+python bridgectl.py stats                # Confirm that record counts are displayed
+python bridgectl.py mcp-config           # Display the command and JSON for MCP registration
+python bridgectl.py install-integrations # Install /ctx and hooks
 powershell -ExecutionPolicy Bypass -File scripts\install-autorun.ps1</code></pre>
 
-<h3>MCP の登録</h3>
-<p><code>python bridgectl.py mcp-config</code> が、お使いの Python のパスで書き出します。登録名は <code>contextbridge</code>（<code>config.json</code> の <code>system_id</code>）です。</p>
+<h3>Registering MCP</h3>
+<p><code>python bridgectl.py mcp-config</code> generates the configuration using the path to your Python executable. The registered name is <code>contextbridge</code> (the <code>system_id</code> in <code>config.json</code>).</p>
 <table>
-  <tr><th>ツール</th><th>登録先</th></tr>
-  <tr><td>Claude Code</td><td><code>claude mcp add --scope user contextbridge -- python bridgectl.py mcp</code>（パスは絶対パス）。確認は <code>claude mcp list</code></td></tr>
-  <tr><td>Cowork（Claude デスクトップ）</td><td><code>claude_desktop_config.json</code> の <code>mcpServers</code>。アプリを完全に終了してから編集し、起動し直す</td></tr>
-  <tr><td>Copilot（VS Code）</td><td><code>MCP: Open User Configuration</code> の <code>servers</code>。Start を押す。組織のポリシーで MCP が無効だと表示されない</td></tr>
+  <tr><th>Tool</th><th>Registration Location</th></tr>
+  <tr><td>Claude Code</td><td><code>claude mcp add --scope user contextbridge -- python bridgectl.py mcp</code> (use an absolute path). Verify the registration with <code>claude mcp list</code>.</td></tr>
+  <tr><td>Cowork (Claude Desktop)</td><td>Add it under <code>mcpServers</code> in <code>claude_desktop_config.json</code>. Completely quit the app before editing the file, then restart the app.</td></tr>
+  <tr><td>Copilot (VS Code)</td><td>Open <code>MCP: Open User Configuration</code> and add it under <code>servers</code>. Click Start. The server will not appear if MCP is disabled by your organization's policy.</td></tr>
 </table>
 
-<h3>設定ファイルの置き場所が違うとき</h3>
-<p>Cowork の保存先は版によって異なります（<code>%APPDATA%\Claude</code> / <code>%LOCALAPPDATA%\Claude-3p</code> など）。<code>config.json</code> の <code>sources.cowork.paths</code> に実際のパスを足してください。存在しないパスは無視されます。</p>
+<h3>If the Configuration File Is in a Different Location</h3>
+<p>The Cowork configuration directory varies by version (for example, <code>%APPDATA%\Claude</code> or <code>%LOCALAPPDATA%\Claude-3p</code>). Add the actual paths to <code>sources.cowork.paths</code> in <code>config.json</code>. Paths that do not exist are ignored.</p>
 
-<h2>3. 使い方</h2>
+<h2>3. Usage</h2>
 <table>
-  <tr><th>仕組み</th><th>いつ動くか</th><th>何をするか</th></tr>
-  <tr><td>MCP サーバー</td><td>各ツールが必要なときに自動で起動</td><td>検索と参照。使っている間は <code>auto_ingest_minutes</code> ごとに差分を取り込む</td></tr>
-  <tr><td>タスク「ContextBridge AutoIngest」</td><td>ログオン時と指定間隔</td><td>差分の取り込み・ベクトル作成・別 PC との同期</td></tr>
+  <tr><th>Component</th><th>When It Runs</th><th>What It Does</th></tr>
+  <tr><td>MCP server</td><td>Automatically starts when a tool needs it</td><td>Provides search and retrieval. While in use, it imports incremental changes at the interval specified by <code>auto_ingest_minutes</code>.</td></tr>
+  <tr><td>Scheduled task "ContextBridge AutoIngest"</td><td>At logon and at the configured interval</td><td>Imports incremental changes, generates vectors, and synchronizes with other PCs.</td></tr>
 </table>
-<p>ログは <code>%LOCALAPPDATA%\ContextBridge\auto.log</code>。1MB を超えると <code>auto.log.1</code> に切り替わります。</p>
+<p>Logs are stored in <code>%LOCALAPPDATA%\ContextBridge\auto.log</code>. When the file exceeds 1 MB, it is rotated to <code>auto.log.1</code>.</p>
 
-<h3>CLI</h3>
-<pre><code>python bridgectl.py ingest [--force]      # 差分の取り込み
-python bridgectl.py embed                 # 差分のベクトル作成
-python bridgectl.py search キーワード [--tool cowork --since 2026-11-01]
+<h3>CLI Commands</h3>
+<pre><code>python bridgectl.py ingest [--force]      # Import incremental changes
+python bridgectl.py embed                 # Generate vectors for new or changed records
+python bridgectl.py search KEYWORDS [--tool cowork --since 2026-11-01]
 python bridgectl.py sessions --tool cowork
-python bridgectl.py show &lt;session_id&gt;      # 8 文字の短い ID でもよい
+python bridgectl.py show &lt;session_id&gt;      # An abbreviated 8-character ID can also be used
 python bridgectl.py stats
-python bridgectl.py scope &lt;session_id&gt; team  # 共有範囲 (private / team)
-python bridgectl.py sync                  # 別 PC との連携（export → import）
+python bridgectl.py scope &lt;session_id&gt; team  # Set the sharing scope (private / team)
+python bridgectl.py sync                  # Synchronize with another PC (export → import)
 python bridgectl.py info
-python bridgectl.py auto                  # 取り込み + 埋め込み + 同期（タスクが呼ぶ）
-python bridgectl.py ctx 探したい内容       # 要点の抜き出し結果
+python bridgectl.py auto                  # Ingestion + embeddings + synchronization (called by the scheduled task)
+python bridgectl.py ctx TOPIC             # Display extracted key points for the specified topic
 python bridgectl.py install-integrations [claude-code|copilot|cowork]
 python bridgectl.py mcp-config</code></pre>
 
-<h3>MCP のツール</h3>
+<h3>MCP Tools</h3>
 <table>
-  <tr><th>ツール</th><th>用途</th></tr>
-  <tr><td><code>search_logs</code></td><td>検索。要点の抜き出し形式で返す。ツール・PC・期間・作業フォルダで絞り込める。<code>format=raw</code> で本文の抜粋</td></tr>
-  <tr><td><code>list_sessions</code></td><td>セッションの一覧（新しい順）</td></tr>
-  <tr><td><code>get_session</code></td><td>1 セッションのメッセージ（offset / limit でページング）</td></tr>
-  <tr><td><code>log_stats</code></td><td>ツール別・PC 別の件数</td></tr>
-  <tr><td><code>refresh_logs</code></td><td>最新のログを今すぐ取り込む</td></tr>
+  <tr><th>Tool</th><th>Purpose</th></tr>
+  <tr><td><code>search_logs</code></td><td>Searches logs and returns extracted key points. Results can be filtered by tool, PC, time period, and working directory. Use <code>format=raw</code> to return excerpts from the original messages.</td></tr>
+  <tr><td><code>list_sessions</code></td><td>Lists sessions in reverse chronological order.</td></tr>
+  <tr><td><code>get_session</code></td><td>Retrieves the messages in one session (with pagination using <code>offset</code> / <code>limit</code>).</td></tr>
+  <tr><td><code>log_stats</code></td><td>Shows record counts by tool and by PC.</td></tr>
+  <tr><td><code>refresh_logs</code></td><td>Immediately imports the latest logs.</td></tr>
 </table>
 
-<h2>4. 関連ログを LLM に渡す仕組み</h2>
+<h2>4. How Related Logs Are Passed to an LLM</h2>
 <table>
-  <tr><th>方法</th><th>動き</th><th>Claude Code</th><th>Cowork</th><th>Copilot</th></tr>
-  <tr><td>自動投入</td><td>プロンプトごとに関連ログを検索し、上位数件をコンテキストに加える</td><td>◎（UserPromptSubmit フック）</td><td>—</td><td>—</td></tr>
-  <tr><td><code>/ctx</code></td><td>関連ログを検索して表示する</td><td>◎</td><td>◎（スキル）</td><td>◎（プロンプトファイル）</td></tr>
-  <tr><td>MCP</td><td>LLM が必要と判断したときに <code>search_logs</code> を呼ぶ</td><td>○</td><td>○</td><td>○</td></tr>
+  <tr><th>Method</th><th>Behavior</th><th>Claude Code</th><th>Cowork</th><th>Copilot</th></tr>
+  <tr><td>Automatic injection</td><td>Searches for related logs for each prompt and adds the top few results to the context.</td><td>◎ (UserPromptSubmit hook)</td><td>—</td><td>—</td></tr>
+  <tr><td><code>/ctx</code></td><td>Searches for and displays related logs.</td><td>◎</td><td>◎ (skill)</td><td>◎ (prompt file)</td></tr>
+  <tr><td>MCP</td><td>The LLM calls <code>search_logs</code> when it determines that the logs are needed.</td><td>○</td><td>○</td><td>○</td></tr>
 </table>
-<p>MCP を登録しても、ツールは自分から過去ログを探しに行きません。必要なら次のファイルに指示を書きます。</p>
+<p>Registering MCP does not make a tool search past logs on its own. If you want it to do so, add instructions in the appropriate file below.</p>
 <table>
-  <tr><th>ツール</th><th>指示を書く場所</th></tr>
+  <tr><th>Tool</th><th>Where to Add Instructions</th></tr>
   <tr><td>Claude Code</td><td><code>%USERPROFILE%\.claude\CLAUDE.md</code></td></tr>
   <tr><td>Copilot</td><td><code>.github/copilot-instructions.md</code></td></tr>
-  <tr><td>Cowork</td><td>プロジェクトの指示、またはスキル</td></tr>
+  <tr><td>Cowork</td><td>Project instructions or a skill</td></tr>
 </table>
-<pre><code>過去の作業内容・判断・エラー対処を確認する必要があるときは、
-contextbridge の search_logs で検索し、必要なら get_session で読むこと。</code></pre>
+<pre><code>When you need to check previous work, decisions, or error resolutions,
+search with contextbridge's search_logs tool and, if necessary,
+read the relevant session with get_session.</code></pre>
 
-<h3>自動投入（Claude Code）</h3>
-<p><code>install-integrations</code> が <code>%USERPROFILE%\.claude\settings.json</code> の <code>hooks.UserPromptSubmit</code> に <code>bridgectl.py hook</code> を登録します。既存のフックは残ります。</p>
+<h3>Automatic Injection (Claude Code)</h3>
+<p><code>install-integrations</code> registers <code>bridgectl.py hook</code> under <code>hooks.UserPromptSubmit</code> in <code>%USERPROFILE%\.claude\settings.json</code>. Existing hooks are preserved.</p>
 <ul>
-  <li>動かないとき：12 文字未満、<code>/</code>・<code>!</code>・<code>#</code> で始まる、関連度が <code>min_score</code> 未満。今のセッション自体のログは除く。</li>
-  <li>エラーが起きても何も出力せず、プロンプトの送信を妨げません。</li>
+  <li>Injection is skipped if the prompt is shorter than 12 characters, starts with <code>/</code>, <code>!</code>, or <code>#</code>, or has a relevance score below <code>min_score</code>. Logs from the current session itself are excluded.</li>
+  <li>Even if an error occurs, nothing is output and prompt submission is not interrupted.</li>
 </ul>
 <table>
-  <tr><th><code>auto_context</code></th><th>既定</th><th>意味</th></tr>
-  <tr><td><code>enabled</code></td><td>true</td><td>false で止める（フックの登録は残る）</td></tr>
-  <tr><td><code>min_score</code></td><td>0.68</td><td>これ未満は入れない。ノイズが多ければ上げる</td></tr>
-  <tr><td><code>max_items</code> / <code>max_total_chars</code></td><td>4 / 1800</td><td>件数と文字数の上限</td></tr>
-  <tr><td><code>min_prompt_chars</code></td><td>12</td><td>短いプロンプトでは動かさない</td></tr>
+  <tr><th><code>auto_context</code> Setting</th><th>Default</th><th>Description</th></tr>
+  <tr><td><code>enabled</code></td><td>true</td><td>Set to false to disable injection (the hook remains registered).</td></tr>
+  <tr><td><code>min_score</code></td><td>0.68</td><td>Results below this score are excluded. Increase the value if too much irrelevant content is injected.</td></tr>
+  <tr><td><code>max_items</code> / <code>max_total_chars</code></td><td>4 / 1800</td><td>Maximum number of items and total character count.</td></tr>
+  <tr><td><code>min_prompt_chars</code></td><td>12</td><td>Do not run for prompts shorter than this length.</td></tr>
 </table>
 
 <h3>/ctx</h3>
 <table>
-  <tr><th>ツール</th><th>設置先</th><th>使い方</th></tr>
-  <tr><td>Claude Code</td><td><code>%USERPROFILE%\.claude\commands\ctx.md</code></td><td><code>/ctx Power Automate のフロー</code>。検索はスクリプトが直接実行する</td></tr>
-  <tr><td>Copilot</td><td><code>%APPDATA%\Code\User\prompts\ctx.prompt.md</code></td><td>Agent モードで <code>/ctx 探したい内容</code>。<code>contextbridge</code> の MCP が起動している必要がある</td></tr>
-  <tr><td>Cowork</td><td><code>integrations\cowork\ctx.skill</code></td><td>「設定 → 機能 → スキル」でアップロードしてから <code>/ctx 探したい内容</code></td></tr>
+  <tr><th>Tool</th><th>Installation Path</th><th>Usage</th></tr>
+  <tr><td>Claude Code</td><td><code>%USERPROFILE%\.claude\commands\ctx.md</code></td><td>For example, <code>/ctx Power Automate flow</code>. The search is executed directly by the script.</td></tr>
+  <tr><td>Copilot</td><td><code>%APPDATA%\Code\User\prompts\ctx.prompt.md</code></td><td>In Agent mode, use <code>/ctx TOPIC</code>. The <code>contextbridge</code> MCP server must be running.</td></tr>
+  <tr><td>Cowork</td><td><code>integrations\cowork\ctx.skill</code></td><td>Upload it via Settings → Capabilities → Skills, then use <code>/ctx TOPIC</code>.</td></tr>
 </table>
 
-<h2>5. 検索と要約の仕組み</h2>
-<h3>ハイブリッド検索</h3>
+<h2>5. How Search and Summarization Work</h2>
+<h3>Hybrid Search</h3>
 <ul>
-  <li>キーワード検索（FTS5 trigram）と意味検索（e5 のコサイン類似度）の順位を、RRF で統合します。</li>
-  <li>3 文字以上は FTS、2 文字以下は部分一致です。日本語の長い語は 3 文字ずつに分けて OR 検索します。</li>
-  <li>関連度は <code>(cos − score_floor) / (1 − score_floor)</code> を 0〜1 に収めた値です（既定の floor は 0.70）。ベクトルがまだ無いメッセージは、キーワード順位から 0.5〜0.9 の値を付けます。</li>
+  <li>Keyword search (FTS5 trigram) and semantic search (e5 cosine similarity) rankings are combined using RRF.</li>
+  <li>Queries of three or more characters use FTS; queries of two characters or fewer use substring matching. Longer Japanese terms are split into three-character segments and searched with OR.</li>
+  <li>The relevance score is <code>(cos − score_floor) / (1 − score_floor)</code>, clamped to the range 0–1 (the default floor is 0.70). Messages without vectors are assigned a score between 0.5 and 0.9 based on their keyword-search rank.</li>
 </ul>
 
-<h3>モデルの差し替え（<code>embedding</code>）</h3>
+<h3>Changing the Embedding Model (<code>embedding</code>)</h3>
 <ol>
-  <li><code>provider</code> を選ぶ：<code>onnx_meanpool</code> または <code>sentence_transformers</code>（<code>model_name</code> も指定）</li>
-  <li><code>model_dir</code>、<code>query_prefix</code> / <code>passage_prefix</code>（e5 は <code>"query: "</code> / <code>"passage: "</code>）、<code>score_floor</code> を書き換える</li>
-  <li><code>model_id</code> を新しい名前にする。<code>model_id</code> ごとにベクトルを保存するので、元に戻せば前のベクトルを再利用できる</li>
-  <li><code>python bridgectl.py embed</code> を実行するか、自動実行タスクを待つ</li>
+  <li>Choose <code>provider</code>: <code>onnx_meanpool</code> or <code>sentence_transformers</code> (also specify <code>model_name</code>).</li>
+  <li>Update <code>model_dir</code>, <code>query_prefix</code> / <code>passage_prefix</code> (for e5, use <code>"query: "</code> / <code>"passage: "</code>), and <code>score_floor</code>.</li>
+  <li>Assign a new name to <code>model_id</code>. Vectors are stored separately for each <code>model_id</code>, so you can reuse the previous vectors by restoring the previous ID.</li>
+  <li>Run <code>python bridgectl.py embed</code>, or wait for the scheduled task.</li>
 </ol>
 <pre><code>"embedding": {
   "enabled": true,
@@ -178,58 +179,58 @@ contextbridge の search_logs で検索し、必要なら get_session で読む�
   "passage_prefix": "passage: ",
   "score_floor": 0.70
 }</code></pre>
-<p>モデルのフォルダには <code>tokenizer.json</code> と、<code>model.onnx</code>（または <code>model_quantized.onnx</code> など）が必要です。新しい種類のモデルは <code>app/embed.py</code> の <code>PROVIDERS</code> に 1 つ足します。</p>
-<p><code>provider: hash_ngram</code> は依存なしの簡易ベクトルです。意味検索ではありません。動作確認用です。</p>
+<p>The model directory must contain <code>tokenizer.json</code> and <code>model.onnx</code> (or a file such as <code>model_quantized.onnx</code>). To add support for another model type, add an entry to <code>PROVIDERS</code> in <code>app/embed.py</code>.</p>
+<p><code>provider: hash_ngram</code> is a simple dependency-free vectorization method. It is not semantic search; it is intended for operational testing.</p>
 
-<h3>要点の抜き出し（<code>summarize</code>）</h3>
+<h3>Key-Point Extraction (<code>summarize</code>)</h3>
 <ol>
-  <li>ヒットしたメッセージを文に分けます（コードブロック・見出し・表・「次のとおり」だけの文は除く）。</li>
-  <li>各文を e5 でベクトルにし、検索語との近さで点数を付けます。</li>
-  <li>MMR で重複を避けながら、1 セッションにつき最大 3 文を選びます。2 文目以降は <code>min_point_score</code> 未満なら入れません。</li>
-  <li>元の順序に並べ、<code>[S1]</code>・ツール・日付・タイトル・ID・関連度を付けて出します。</li>
+  <li>Split matching messages into sentences. Code blocks, headings, tables, and sentences consisting only of phrases such as “as follows” are excluded.</li>
+  <li>Convert each sentence into an e5 vector and score it based on its similarity to the search query.</li>
+  <li>Use MMR to avoid duplicates and select up to three sentences per session. Starting with the second sentence, exclude any sentence whose score is below <code>min_point_score</code>.</li>
+  <li>Restore the original order and output each result with a source label (<code>[S1]</code>), tool, date, title, ID, and relevance score.</li>
 </ol>
-<pre><code>[S1] Cowork | 2026-11-29 | 「スライダーとメーターの不具合」 | ID: 5f8f303b | 関連度 0.80
-・エラーの原因は、社内ネットワークの SSL 検査です。</code></pre>
+<pre><code>[S1] Cowork | 2026-11-29 | "Slider and meter issues" | ID: 5f8f303b | Relevance: 0.80
+- The error is caused by SSL inspection on the corporate network.</code></pre>
 <table>
-  <tr><th>項目</th><th>値</th><th>動き</th></tr>
-  <tr><td><code>display</code></td><td><code>e5</code>（既定）</td><td><code>/ctx</code> は抜き出した結果をそのまま表示する</td></tr>
-  <tr><td></td><td><code>llm</code></td><td>抜き出した結果を素材に、LLM が箇条書きと表に整える</td></tr>
-  <tr><td><code>method</code></td><td><code>e5_extract</code> / <code>none</code></td><td><code>none</code> は抜き出さず、本文の抜粋を渡す</td></tr>
-  <tr><td><code>sentences_per_session</code></td><td>3</td><td>1 セッションあたりの最大の文数</td></tr>
-  <tr><td><code>mmr_lambda</code></td><td>0.7</td><td>1 に近いほど関連度重視、0 に近いほど重複回避重視</td></tr>
-  <tr><td><code>min_point_score</code></td><td>0.3</td><td>2 文目以降の最低点</td></tr>
+  <tr><th>Setting</th><th>Value</th><th>Behavior</th></tr>
+  <tr><td><code>display</code></td><td><code>e5</code> (default)</td><td><code>/ctx</code> displays the extracted results as they are.</td></tr>
+  <tr><td></td><td><code>llm</code></td><td>The LLM turns the extracted results into bullet points and tables.</td></tr>
+  <tr><td><code>method</code></td><td><code>e5_extract</code> / <code>none</code></td><td><code>none</code> skips extraction and passes excerpts from the original messages.</td></tr>
+  <tr><td><code>sentences_per_session</code></td><td>3</td><td>Maximum number of sentences per session.</td></tr>
+  <tr><td><code>mmr_lambda</code></td><td>0.7</td><td>Values closer to 1 prioritize relevance; values closer to 0 prioritize avoiding duplication.</td></tr>
+  <tr><td><code>min_point_score</code></td><td>0.3</td><td>Minimum score for the second and subsequent sentences.</td></tr>
 </table>
 
-<h3>LLM に送られるもの</h3>
+<h3>What Is Sent to the LLM</h3>
 <table>
-  <tr><th>処理</th><th>場所</th></tr>
-  <tr><td>検索語のベクトル化・SQLite の検索・要点の抜き出し</td><td><strong>PC の中だけ</strong></td></tr>
-  <tr><td>抜き出した要点</td><td><strong>LLM に送られる</strong>。自動投入はプロンプトごとに最大 4 セッション・1,800 文字。<code>/ctx</code> と MCP も、結果を LLM が受け取る</td></tr>
+  <tr><th>Operation</th><th>Where It Happens</th></tr>
+  <tr><td>Query vectorization, SQLite search, and key-point extraction</td><td><strong>Locally on the PC only</strong></td></tr>
+  <tr><td>Extracted key points</td><td><strong>Sent to the LLM.</strong> Automatic injection sends at most four sessions and 1,800 characters per prompt. The LLM also receives the results returned by <code>/ctx</code> and MCP.</td></tr>
 </table>
-<p>送りたくないときは <code>auto_context.enabled</code> を <code>false</code> にします。</p>
+<p>To prevent this information from being sent, set <code>auto_context.enabled</code> to <code>false</code>.</p>
 
-<h3>自分の出力を取り込まない仕組み</h3>
-<p>自動投入と <code>/ctx</code> の出力には <code>[[contextbridge-output]]</code> の目印が付きます。この目印を含むメッセージは取り込みません。検索結果が再びログに入る循環を防ぎます。</p>
+<h3>Preventing the System from Re-ingesting Its Own Output</h3>
+<p>Automatic injection and <code>/ctx</code> output include the marker <code>[[contextbridge-output]]</code>. Messages containing this marker are not ingested. This prevents search results from being fed back into the logs in a loop.</p>
 
-<h2>6. 別 PC との連携</h2>
+<h2>6. Synchronization with Other PCs</h2>
 <ul>
-  <li>セッションには共有範囲があります。既定は <code>private</code>（<code>sharing.default_scope</code>）。</li>
-  <li><code>sharing.rules</code> で、作業フォルダに特定の文字列を含むセッションを <code>team</code> にできます。例：<code>{"match_cwd": "\\ProjectA", "scope": "team"}</code></li>
-  <li>手動では <code>python bridgectl.py scope &lt;ID&gt; team</code>。手動で決めた範囲は、再取り込みでも変わりません。</li>
-  <li><code>sync</code> は、この PC の <code>team</code> セッションを <code>shared/&lt;PC 名&gt;.export.jsonl</code> に書き出し、他 PC のファイルを取り込みます。<code>shared/</code> を OneDrive 等で共有してください。</li>
-  <li><code>private</code> に戻すと、次の同期で他 PC からも消えます。</li>
-  <li>取り込んだセッションは、検索結果に <code>PC: 名前</code> が付きます。ベクトルは各 PC で作り直します。</li>
+  <li>Each session has a sharing scope. The default is <code>private</code> (<code>sharing.default_scope</code>).</li>
+  <li>With <code>sharing.rules</code>, you can set sessions whose working directory contains a specified string to <code>team</code>. Example: <code>{"match_cwd": "\\ProjectA", "scope": "team"}</code></li>
+  <li>To set the scope manually, run <code>python bridgectl.py scope &lt;ID&gt; team</code>. A scope set manually is not changed by subsequent ingestion.</li>
+  <li><code>sync</code> exports this PC's <code>team</code> sessions to <code>shared/&lt;PC name&gt;.export.jsonl</code> and imports files from other PCs. Share the <code>shared/</code> directory through OneDrive or another file-sharing service.</li>
+  <li>If you change a session back to <code>private</code>, it is also removed from other PCs during the next synchronization.</li>
+  <li>Imported sessions are labeled <code>PC: name</code> in search results. Vectors are regenerated locally on each PC.</li>
 </ul>
 
-<h2>7. トラブルシューティング</h2>
+<h2>7. Troubleshooting</h2>
 <table>
-  <tr><th>症状</th><th>確認</th></tr>
-  <tr><td>FTS5 が「使えません」と出る</td><td>SQLite が古い（3.34 未満）。Python を新しくする。部分一致だけで動きます</td></tr>
-  <tr><td>件数が 0</td><td><code>config.json</code> の <code>sources</code> のパスを確認。<code>auto.log</code> の取り込み失敗を見る</td></tr>
-  <tr><td>意味検索が効かない</td><td><code>pip install -r requirements-embedding.txt</code>、<code>model_dir</code> のファイル、<code>embed</code> の実行を確認。使えないときはキーワード検索だけで動きます</td></tr>
-  <tr><td>MCP が表示されない</td><td>Python のパス、<code>claude mcp list</code>、Cowork は完全終了して再起動。Copilot は組織ポリシー（<code>chat.mcp.access</code>）</td></tr>
-  <tr><td>自動投入のノイズが多い</td><td><code>auto_context.min_score</code> を上げる</td></tr>
-  <tr><td>取り込みが「別の取り込みが実行中」</td><td><code>ingest.lock</code> が残っている。10 分で自動的に無効になる。急ぐときは削除する</td></tr>
+  <tr><th>Symptom</th><th>What to Check</th></tr>
+  <tr><td>FTS5 is reported as unavailable</td><td>The SQLite version is too old (earlier than 3.34). Upgrade Python. Substring matching will still work.</td></tr>
+  <tr><td>The record count is zero</td><td>Check the paths under <code>sources</code> in <code>config.json</code>. Check <code>auto.log</code> for import failures.</td></tr>
+  <tr><td>Semantic search does not work</td><td>Check <code>pip install -r requirements-embedding.txt</code>, the files in <code>model_dir</code>, and whether <code>embed</code> has been run. If semantic search is unavailable, keyword search alone will work.</td></tr>
+  <tr><td>MCP does not appear</td><td>Check the Python path and <code>claude mcp list</code>. For Cowork, quit the app completely and restart it. For Copilot, check the organization policy (<code>chat.mcp.access</code>).</td></tr>
+  <tr><td>Automatic injection includes too much irrelevant content</td><td>Increase <code>auto_context.min_score</code>.</td></tr>
+  <tr><td>Ingestion reports that another ingestion process is running</td><td>An <code>ingest.lock</code> file remains. It is invalidated automatically after 10 minutes. Delete it if you need to proceed immediately.</td></tr>
 </table>
 </body>
 </html>

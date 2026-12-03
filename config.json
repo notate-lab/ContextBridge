@@ -1,0 +1,66 @@
+{
+  "system_name": "ContextBridge",
+  "system_id": "contextbridge",
+  "db_path": "%LOCALAPPDATA%\\ContextBridge\\logs.db",
+  "log_dir": "%LOCALAPPDATA%\\ContextBridge",
+  "origin": "",
+  "auto_ingest_minutes": 10,
+  "max_message_chars": 20000,
+  "parse": {
+    "include_tool_use": true,
+    "include_subagents": false
+  },
+  "sources": {
+    "claude_code": {
+      "enabled": true,
+      "paths": ["%USERPROFILE%\\.claude\\projects"]
+    },
+    "cowork": {
+      "enabled": true,
+      "paths": [
+        "%LOCALAPPDATA%\\Claude-3p\\local-agent-mode-sessions",
+        "%APPDATA%\\Claude\\local-agent-mode-sessions"
+      ]
+    },
+    "copilot": {
+      "enabled": true,
+      "paths": [
+        "%APPDATA%\\Code\\User\\workspaceStorage",
+        "%APPDATA%\\Code - Insiders\\User\\workspaceStorage",
+        "%APPDATA%\\Code\\User\\globalStorage\\emptyWindowChatSessions"
+      ]
+    }
+  },
+  "sharing": {
+    "default_scope": "private",
+    "rules": []
+  },
+  "sync": {
+    "shared_dir": "shared",
+    "export_scopes": ["team"]
+  },
+  "embedding": {
+    "enabled": true,
+    "provider": "onnx_meanpool",
+    "model_id": "multilingual-e5-small-int8",
+    "model_dir": "%OneDrive%\\tokencat-guard\\model\\e5",
+    "query_prefix": "query: ",
+    "passage_prefix": "passage: ",
+    "score_floor": 0.70
+  },
+  "auto_context": {
+    "enabled": true,
+    "min_score": 0.68,
+    "max_items": 4,
+    "max_total_chars": 1800,
+    "min_prompt_chars": 12
+  },
+  "summarize": {
+    "display": "e5",
+    "method": "e5_extract",
+    "sentences_per_session": 3,
+    "mmr_lambda": 0.7,
+    "min_point_score": 0.3,
+    "max_sentence_chars": 140
+  }
+}

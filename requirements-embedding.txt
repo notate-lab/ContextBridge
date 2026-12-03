@@ -1,0 +1,4 @@
+# 意味検索（e5）を使うときだけ必要。本体は標準ライブラリのみで動く。
+numpy
+onnxruntime
+tokenizers

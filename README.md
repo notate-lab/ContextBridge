@@ -1,14 +1,14 @@
 # ContextBridge
 
-Claude Code・Cowork・GitHub Copilot の会話ログを SQLite に集め、MCP で参照する仕組みです。
-詳しくは `docs/manual.html` を開いてください。
+A system that collects conversation logs from Claude Code, Cowork, and GitHub Copilot into SQLite and makes them accessible via MCP.
+For more details, open `docs/manual.html`.
 
 ```powershell
 python bridgectl.py info
 python bridgectl.py ingest
-python bridgectl.py mcp-config              # MCP 登録用のコマンドを表示
-python bridgectl.py install-integrations    # /ctx とフックを設置
+python bridgectl.py mcp-config              # Display the command for MCP registration
+python bridgectl.py install-integrations    # Install /ctx and hooks
 powershell -ExecutionPolicy Bypass -File scripts\install-autorun.ps1
 ```
 
-テスト: `python -m unittest discover -s tests`
+Testing: `python -m unittest discover -s tests`
